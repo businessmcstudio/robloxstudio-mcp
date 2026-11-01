@@ -33,3 +33,7 @@ plugin.Unloading.Connect(() => {
 
 UI.updateUIState();
 Communication.checkForUpdates();
+
+// Connect on load: in Edit the panel is easy to lose (closed, or the button tucked under the ribbon's Plugins tab), and
+// playtest server/client copies draw no panel to click at all. The panel's button still disconnects.
+Communication.activatePlugin(State.getActiveTabIndex());
