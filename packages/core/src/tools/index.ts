@@ -11,6 +11,9 @@ import * as path from 'path';
 
 // How long stop_playtest waits for the playtest's server copy to end the test
 const STOP_ON_SERVER_TIMEOUT_MS = 8000;
+// and then for Studio to finish tearing the test down, asking the edit copy this often
+const STOP_WAIT_MS = 15000;
+const STOP_POLL_MS = 500;
 
 type RawImageCaptureResponse = {
   success?: boolean;
@@ -699,6 +702,23 @@ export class RobloxStudioTools {
     }
   }
 
+  // Polls the edit copy until it no longer has a test running. True once it's over, false if it still was at the end.
+  private async waitForPlaytestEnd(): Promise<boolean> {
+    const deadline = Date.now() + STOP_WAIT_MS;
+    while (Date.now() < deadline) {
+      try {
+        const status = await this.client.request('/api/get-playtest-output', {}, 'edit', STOP_ON_SERVER_TIMEOUT_MS);
+        if (!status?.isRunning) {
+          return true;
+        }
+      } catch {
+        // (a slow answer while Studio swaps DataModels: just ask again)
+      }
+      await new Promise(resolve => setTimeout(resolve, STOP_POLL_MS));
+    }
+    return false;
+  }
+
   async stopPlaytest() {
     // The edit copy holds the captured output, but only the playtest's own server DataModel can end the test
     // (StudioTestService:EndTest). The edit copy's stop signal goes out through LogService, which doesn't cross
@@ -719,6 +739,9 @@ export class RobloxStudioTools {
     } else {
       response.serverResult = 'No playtest server copy is connected, so only the stop signal was sent.';
     }
+    // EndTest returns before Studio has torn the test down, and until it has, the edit copy still counts a test as
+    // running and refuses start_playtest ("A test is already running"). Wait for it to say the test is over.
+    response.stopped = await this.waitForPlaytestEnd();
     return {
       content: [
         {

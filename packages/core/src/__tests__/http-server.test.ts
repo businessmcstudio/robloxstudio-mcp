@@ -185,6 +185,7 @@ describe('HTTP Server', () => {
       const gameLine = { message: 'game warning', messageType: 'Enum.MessageType.MessageWarning', timestamp: 1 };
       expect(await answer('server', { entries: [gameLine], count: 1, totalAvailable: 1 })).toBe('/api/get-output-log');
       expect(await answer('server', { success: true, message: 'Playtest stopped via StudioTestService.' })).toBe('/api/stop-playtest');
+      expect(await answer('edit', { isRunning: false, output: [] })).toBe('/api/get-playtest-output');
 
       const result = JSON.parse((await stopping).content[0].text);
       expect(result).toMatchObject({
@@ -192,7 +193,24 @@ describe('HTTP Server', () => {
         endedBy: 'server',
         serverResult: 'Playtest stopped via StudioTestService.',
         serverOutput: [gameLine],
+        stopped: true,
       });
+    });
+
+    test('waits until Studio has finished ending the test', async () => {
+      bridge.registerInstance('edit-1', 'edit');
+      bridge.registerInstance('server-1', 'server');
+
+      const stopping = tools.stopPlaytest();
+      await answer('edit', { success: true, output: [], message: 'Playtest stop signal sent.' });
+      await answer('server', { entries: [], count: 0, totalAvailable: 0 });
+      await answer('server', { success: true, message: 'Playtest stopped via StudioTestService.' });
+      // still tearing down on the first ask, over on the second
+      expect(await answer('edit', { isRunning: true, output: [] })).toBe('/api/get-playtest-output');
+      expect(await answer('edit', { isRunning: false, output: [] })).toBe('/api/get-playtest-output');
+
+      const result = JSON.parse((await stopping).content[0].text);
+      expect(result.stopped).toBe(true);
     });
 
     test('only sends the signal when no server copy is connected', async () => {
@@ -200,6 +218,7 @@ describe('HTTP Server', () => {
 
       const stopping = tools.stopPlaytest();
       await answer('edit', { success: true, output: [], message: 'Playtest stop signal sent.' });
+      await answer('edit', { isRunning: false, output: [] });
 
       const result = JSON.parse((await stopping).content[0].text);
       expect(result.endedBy).toBeUndefined();
