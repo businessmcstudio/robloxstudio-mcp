@@ -12,9 +12,9 @@ export class ProxyBridgeService extends BridgeService {
     this.proxyInstanceId = uuidv4();
   }
 
-  override async sendRequest(endpoint: string, data: any, target = 'edit'): Promise<any> {
+  override async sendRequest(endpoint: string, data: any, target = 'edit', timeoutMs = this.proxyRequestTimeout): Promise<any> {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.proxyRequestTimeout);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const response = await fetch(`${this.primaryBaseUrl}/proxy`, {

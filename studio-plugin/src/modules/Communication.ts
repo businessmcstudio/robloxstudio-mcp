@@ -17,10 +17,44 @@ import { Connection, RequestPayload, PollResponse, ReadyResponse } from "../type
 const instanceId = HttpService.GenerateGUID(false);
 let assignedRole: string | undefined;
 
+// IsRunning, not IsRunMode: IsRunMode is only true for Run (F8), so in a Play (F5) test the server and client copies
+// used to register as "edit", take the edit copy's requests, and leave "server"/"client" targets unanswered.
 function detectRole(): string {
-	if (!RunService.IsRunMode()) return "edit";
+	if (!RunService.IsRunning()) return "edit";
 	if (RunService.IsServer()) return "server";
 	return "client";
+}
+
+let isRegistering = false;
+let lastRegisterFailed = false;
+
+// Tells the MCP server this copy exists and which DataModel it serves. Called on connect, and again whenever a poll
+// says the server doesn't know this copy (its last attempt failed, or the server restarted).
+function sendReady(conn: Connection) {
+	if (isRegistering) return;
+	isRegistering = true;
+	const role = detectRole();
+	const [readyOk, readyResult] = pcall(() => {
+		return HttpService.RequestAsync({
+			Url: `${conn.serverUrl}/ready`,
+			Method: "POST",
+			Headers: { "Content-Type": "application/json" },
+			Body: HttpService.JSONEncode({ instanceId, role, pluginReady: true, timestamp: tick() }),
+		});
+	});
+	isRegistering = false;
+	if (readyOk && readyResult.Success) {
+		lastRegisterFailed = false;
+		const [parseOk, readyData] = pcall(() => HttpService.JSONDecode(readyResult.Body) as ReadyResponse);
+		if (parseOk && readyData.assignedRole) {
+			assignedRole = readyData.assignedRole;
+		}
+	} else if (!lastRegisterFailed) {
+		// once per run of failures, so a server that's down doesn't flood the output
+		lastRegisterFailed = true;
+		const reason = readyOk ? `HTTP ${readyResult.StatusCode}` : tostring(readyResult);
+		warn(`[MCP] Couldn't register the ${role} copy with ${conn.serverUrl}: ${reason}`);
+	}
 }
 
 type Handler = (data: Record<string, unknown>) => unknown;
@@ -196,6 +230,10 @@ function pollForRequests(connIndex: number) {
 			}
 		}
 
+		if (data.needsReady) {
+			task.spawn(() => sendReady(conn));
+		}
+
 		if (data.request && mcpConnected) {
 			task.spawn(() => {
 				const [ok, response] = pcall(() => processRequest(data.request!));
@@ -310,20 +348,7 @@ function activatePlugin(connIndex?: number) {
 			});
 		}
 
-		const [readyOk, readyResult] = pcall(() => {
-			return HttpService.RequestAsync({
-				Url: `${conn.serverUrl}/ready`,
-				Method: "POST",
-				Headers: { "Content-Type": "application/json" },
-				Body: HttpService.JSONEncode({ instanceId, role: detectRole(), pluginReady: true, timestamp: tick() }),
-			});
-		});
-		if (readyOk && readyResult.Success) {
-			const [parseOk, readyData] = pcall(() => HttpService.JSONDecode(readyResult.Body) as ReadyResponse);
-			if (parseOk && readyData.assignedRole) {
-				assignedRole = readyData.assignedRole;
-			}
-		}
+		sendReady(conn);
 	});
 }
 

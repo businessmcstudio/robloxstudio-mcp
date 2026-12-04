@@ -219,9 +219,20 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
     let callerRole = 'edit';
     if (instanceId) {
       const inst = bridge.getInstances().find(i => i.instanceId === instanceId);
-      if (inst) {
-        callerRole = inst.role;
+      if (!inst) {
+        // Not registered (its /ready failed, or this server restarted). It may be a playtest server or client, so it
+        // must not be handed edit's requests; it registers again and polls with its real role. Plugins that send no
+        // instanceId predate roles and are still treated as edit.
+        res.json({
+          request: null,
+          needsReady: true,
+          mcpConnected: isMCPServerActive(),
+          pluginConnected: true,
+          proxyInstanceCount: proxyInstances.size
+        });
+        return;
       }
+      callerRole = inst.role;
     }
 
     if (!isMCPServerActive()) {

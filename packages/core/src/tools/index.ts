@@ -1,5 +1,6 @@
 import { StudioHttpClient } from './studio-client.js';
 import { BridgeService } from '../bridge-service.js';
+import { ProxyBridgeService } from '../proxy-bridge-service.js';
 import { runBuildExecutor, computeBoundsFromParts } from './build-executor.js';
 import { OpenCloudClient } from '../opencloud-client.js';
 import { RobloxCookieClient } from '../roblox-cookie-client.js';
@@ -7,6 +8,9 @@ import { rgbaToPng } from '../png-encoder.js';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+
+// How long stop_playtest waits for the playtest's server copy to end the test
+const STOP_ON_SERVER_TIMEOUT_MS = 8000;
 
 type RawImageCaptureResponse = {
   success?: boolean;
@@ -677,8 +681,44 @@ export class RobloxStudioTools {
     };
   }
 
+  // Whether a playtest server copy may be connected (a proxy can't see the primary's instances, so it has to try)
+  private mayHavePlaytestServer(): boolean {
+    return this.bridge instanceof ProxyBridgeService || this.bridge.getInstances().some(i => i.role === 'server');
+  }
+
+  // The playtest server's own output. The edit copy's capture only sees the edit DataModel's LogService, which never
+  // gets the running game's prints, warnings or errors.
+  private async playtestServerLog(): Promise<{ entries?: unknown[]; error?: string } | undefined> {
+    if (!this.mayHavePlaytestServer()) {
+      return undefined;
+    }
+    try {
+      return await this.client.request('/api/get-output-log', { maxEntries: 1000 }, 'server', STOP_ON_SERVER_TIMEOUT_MS);
+    } catch (error) {
+      return { error: `Couldn't read the playtest server's output: ${error instanceof Error ? error.message : error}` };
+    }
+  }
+
   async stopPlaytest() {
+    // The edit copy holds the captured output, but only the playtest's own server DataModel can end the test
+    // (StudioTestService:EndTest). The edit copy's stop signal goes out through LogService, which doesn't cross
+    // DataModels, so on its own it left the test running. The server copy is asked to end it as well.
     const response = await this.client.request('/api/stop-playtest', {});
+    const serverLog = await this.playtestServerLog();
+    if (serverLog) {
+      response.serverOutput = serverLog.entries ?? serverLog.error;
+    }
+    if (this.mayHavePlaytestServer()) {
+      try {
+        const ended = await this.client.request('/api/stop-playtest', {}, 'server', STOP_ON_SERVER_TIMEOUT_MS);
+        response.endedBy = 'server';
+        response.serverResult = ended?.message ?? ended?.error;
+      } catch (error) {
+        response.serverResult = `Couldn't reach the playtest server copy: ${error instanceof Error ? error.message : error}`;
+      }
+    } else {
+      response.serverResult = 'No playtest server copy is connected, so only the stop signal was sent.';
+    }
     return {
       content: [
         {
@@ -691,6 +731,12 @@ export class RobloxStudioTools {
 
   async getPlaytestOutput(target?: string) {
     const response = await this.client.request('/api/get-playtest-output', {}, target || 'edit');
+    if (!target && response?.isRunning) {
+      const serverLog = await this.playtestServerLog();
+      if (serverLog) {
+        response.serverOutput = serverLog.entries ?? serverLog.error;
+      }
+    }
     return {
       content: [
         {

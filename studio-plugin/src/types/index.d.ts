@@ -32,6 +32,7 @@ export interface PollResponse {
 	mcpConnected: boolean;
 	request?: RequestPayload;
 	requestId?: string;
+	needsReady?: boolean;
 }
 
 export interface ReadyResponse {

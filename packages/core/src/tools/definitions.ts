@@ -826,7 +826,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'stop_playtest',
     category: 'write',
-    description: 'Stop playtest and return all captured output.',
+    description: 'Stop playtest and return all captured output, including serverOutput (the playtest server\'s log). The playtest server copy ends the test; endedBy says whether it did.',
     inputSchema: {
       type: 'object',
       properties: {}
@@ -835,7 +835,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'get_playtest_output',
     category: 'read',
-    description: 'Poll output buffer without stopping. Returns isRunning and captured messages.',
+    description: 'Poll output buffer without stopping. Returns isRunning and captured messages; while a test runs, serverOutput holds the playtest server\'s own log (game prints, warnings, errors). Client output is not reachable.',
     inputSchema: {
       type: 'object',
       properties: {

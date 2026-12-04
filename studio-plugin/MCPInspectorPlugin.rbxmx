@@ -58,14 +58,58 @@ local CaptureHandlers = TS.import(script, script.Parent, "handlers", "CaptureHan
 local InputHandlers = TS.import(script, script.Parent, "handlers", "InputHandlers")
 local instanceId = HttpService:GenerateGUID(false)
 local assignedRole
+-- IsRunning, not IsRunMode: IsRunMode is only true for Run (F8), so in a Play (F5) test the server and client copies
+-- used to register as "edit", take the edit copy's requests, and leave "server"/"client" targets unanswered.
 local function detectRole()
-	if not RunService:IsRunMode() then
+	if not RunService:IsRunning() then
 		return "edit"
 	end
 	if RunService:IsServer() then
 		return "server"
 	end
 	return "client"
+end
+local isRegistering = false
+local lastRegisterFailed = false
+-- Tells the MCP server this copy exists and which DataModel it serves. Called on connect, and again whenever a poll
+-- says the server doesn't know this copy (its last attempt failed, or the server restarted).
+local function sendReady(conn)
+	if isRegistering then
+		return nil
+	end
+	isRegistering = true
+	local role = detectRole()
+	local readyOk, readyResult = pcall(function()
+		return HttpService:RequestAsync({
+			Url = `{conn.serverUrl}/ready`,
+			Method = "POST",
+			Headers = {
+				["Content-Type"] = "application/json",
+			},
+			Body = HttpService:JSONEncode({
+				instanceId = instanceId,
+				role = role,
+				pluginReady = true,
+				timestamp = tick(),
+			}),
+		})
+	end)
+	isRegistering = false
+	if readyOk and readyResult.Success then
+		lastRegisterFailed = false
+		local parseOk, readyData = pcall(function()
+			return HttpService:JSONDecode(readyResult.Body)
+		end)
+		local _value = parseOk and readyData.assignedRole
+		if _value ~= "" and _value then
+			assignedRole = readyData.assignedRole
+		end
+	elseif not lastRegisterFailed then
+		-- once per run of failures, so a server that's down doesn't flood the output
+		lastRegisterFailed = true
+		local reason = if readyOk then `HTTP {readyResult.StatusCode}` else tostring(readyResult)
+		warn(`[MCP] Couldn't register the {role} copy with {conn.serverUrl}: {reason}`)
+	end
 end
 local routeMap = {
 	["/api/file-tree"] = QueryHandlers.getFileTree,
@@ -243,6 +287,11 @@ local function pollForRequests(connIndex)
 				UI.startPulseAnimation()
 			end
 		end
+		if data.needsReady then
+			task.spawn(function()
+				return sendReady(conn)
+			end)
+		end
 		if data.request and mcpConnected then
 			task.spawn(function()
 				local ok, response = pcall(function()
@@ -360,30 +409,7 @@ local function activatePlugin(connIndex)
 				end
 			end)
 		end
-		local readyOk, readyResult = pcall(function()
-			return HttpService:RequestAsync({
-				Url = `{conn.serverUrl}/ready`,
-				Method = "POST",
-				Headers = {
-					["Content-Type"] = "application/json",
-				},
-				Body = HttpService:JSONEncode({
-					instanceId = instanceId,
-					role = detectRole(),
-					pluginReady = true,
-					timestamp = tick(),
-				}),
-			})
-		end)
-		if readyOk and readyResult.Success then
-			local parseOk, readyData = pcall(function()
-				return HttpService:JSONDecode(readyResult.Body)
-			end)
-			local _value = parseOk and readyData.assignedRole
-			if _value ~= "" and _value then
-				assignedRole = readyData.assignedRole
-			end
-		end
+		sendReady(conn)
 	end)
 end
 local function deactivatePlugin(connIndex)

@@ -7,9 +7,9 @@ export class StudioHttpClient {
     this.bridge = bridge;
   }
 
-  async request(endpoint: string, data: any, target = 'edit'): Promise<any> {
+  async request(endpoint: string, data: any, target = 'edit', timeoutMs?: number): Promise<any> {
     try {
-      const response = await this.bridge.sendRequest(endpoint, data, target);
+      const response = await this.bridge.sendRequest(endpoint, data, target, timeoutMs);
       return response;
     } catch (error) {
       if (error instanceof Error && error.message === 'Request timeout') {

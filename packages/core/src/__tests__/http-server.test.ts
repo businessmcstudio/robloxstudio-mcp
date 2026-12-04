@@ -120,6 +120,33 @@ describe('HTTP Server', () => {
       expect(response.body.requestId).toBeTruthy();
     });
 
+    test('should route requests to the polling instance by its role', async () => {
+      await request(app).post('/ready').send({ instanceId: 'edit-1', role: 'edit' }).expect(200);
+      await request(app).post('/ready').send({ instanceId: 'server-1', role: 'server' }).expect(200);
+      app.setMCPServerActive(true);
+
+      const toServer = bridge.sendRequest('/api/server-only', {}, 'server');
+      toServer.catch(() => {});
+
+      const editPoll = await request(app).get('/poll').query({ instanceId: 'edit-1' }).expect(200);
+      expect(editPoll.body.request).toBeNull();
+
+      const serverPoll = await request(app).get('/poll').query({ instanceId: 'server-1' }).expect(200);
+      expect(serverPoll.body.request).toMatchObject({ endpoint: '/api/server-only' });
+    });
+
+    test('should not hand edit requests to an unregistered instance', async () => {
+      app.setMCPServerActive(true);
+
+      const toEdit = bridge.sendRequest('/api/test', {});
+      toEdit.catch(() => {});
+
+      const response = await request(app).get('/poll').query({ instanceId: 'unknown-1' }).expect(200);
+
+      expect(response.body).toMatchObject({ request: null, needsReady: true, mcpConnected: true });
+      expect(bridge.getPendingRequest('edit')).toBeTruthy();
+    });
+
     test('should return null request when no pending requests', async () => {
       await request(app).post('/ready').send({ instanceId: 'test-1', role: 'edit' }).expect(200);
       app.setMCPServerActive(true);
@@ -133,6 +160,50 @@ describe('HTTP Server', () => {
         mcpConnected: true,
         pluginConnected: true
       });
+    });
+  });
+
+  describe('Stopping a playtest', () => {
+    const answer = async (role: string, response: any) => {
+      for (let i = 0; i < 50; i++) {
+        const pending = bridge.getPendingRequest(role);
+        if (pending) {
+          bridge.resolveRequest(pending.requestId, response);
+          return pending.request.endpoint;
+        }
+        await new Promise(r => setTimeout(r, 5));
+      }
+      throw new Error(`no request reached ${role}`);
+    };
+
+    test('asks the playtest server copy to end the test', async () => {
+      bridge.registerInstance('edit-1', 'edit');
+      bridge.registerInstance('server-1', 'server');
+
+      const stopping = tools.stopPlaytest();
+      expect(await answer('edit', { success: true, output: [], message: 'Playtest stop signal sent.' })).toBe('/api/stop-playtest');
+      const gameLine = { message: 'game warning', messageType: 'Enum.MessageType.MessageWarning', timestamp: 1 };
+      expect(await answer('server', { entries: [gameLine], count: 1, totalAvailable: 1 })).toBe('/api/get-output-log');
+      expect(await answer('server', { success: true, message: 'Playtest stopped via StudioTestService.' })).toBe('/api/stop-playtest');
+
+      const result = JSON.parse((await stopping).content[0].text);
+      expect(result).toMatchObject({
+        success: true,
+        endedBy: 'server',
+        serverResult: 'Playtest stopped via StudioTestService.',
+        serverOutput: [gameLine],
+      });
+    });
+
+    test('only sends the signal when no server copy is connected', async () => {
+      bridge.registerInstance('edit-1', 'edit');
+
+      const stopping = tools.stopPlaytest();
+      await answer('edit', { success: true, output: [], message: 'Playtest stop signal sent.' });
+
+      const result = JSON.parse((await stopping).content[0].text);
+      expect(result.endedBy).toBeUndefined();
+      expect(bridge.getPendingRequest('server')).toBeNull();
     });
   });
 

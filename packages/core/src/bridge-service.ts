@@ -81,7 +81,7 @@ export class BridgeService {
     }
   }
 
-  async sendRequest(endpoint: string, data: any, target = 'edit'): Promise<any> {
+  async sendRequest(endpoint: string, data: any, target = 'edit', timeoutMs = this.requestTimeout): Promise<any> {
     const requestId = uuidv4();
 
     return new Promise((resolve, reject) => {
@@ -91,7 +91,7 @@ export class BridgeService {
           this.pendingRequests.delete(requestId);
           reject(new Error('Request timeout'));
         }
-      }, this.requestTimeout);
+      }, timeoutMs);
 
       const request: PendingRequest = {
         id: requestId,

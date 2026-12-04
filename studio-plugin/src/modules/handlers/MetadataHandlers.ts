@@ -259,6 +259,25 @@ function getSelection(_requestData: Record<string, unknown>) {
 	};
 }
 
+// Compiles code to a function taking (print, warn). A running game's server only allows loadstring when the place has
+// ServerScriptService.LoadStringEnabled on, so there (playtest "server" target) the code is written into a temporary
+// ModuleScript and required instead, which plugins can still do, rather than changing the place's settings.
+function compileChunk(code: string): (print: unknown, warn: unknown) => unknown {
+	const wrapped = `local print, warn = ...\n${code}`;
+	const [loadOk, fn, compileError] = pcall(() => loadstring(wrapped));
+	if (loadOk) {
+		if (!fn) error(`Compile error: ${compileError}`);
+		return fn as (print: unknown, warn: unknown) => unknown;
+	}
+	const module = new Instance("ModuleScript");
+	module.Name = "__MCP_Execute";
+	(module as unknown as { Source: string }).Source = `return function(print, warn)\n${code}\nend`;
+	const [requireOk, chunk] = pcall(() => require(module));
+	module.Destroy();
+	if (!requireOk) error(`Compile error: ${chunk}`);
+	return chunk as (print: unknown, warn: unknown) => unknown;
+}
+
 function executeLuau(requestData: Record<string, unknown>) {
 	const code = requestData.code as string;
 	if (!code || code === "") return { error: "Code is required" };
@@ -281,11 +300,7 @@ function executeLuau(requestData: Record<string, unknown>) {
 		oldWarn(...(args as [defined, ...defined[]]));
 	};
 
-	const [success, result] = pcall(() => {
-		const [fn, compileError] = loadstring(code);
-		if (!fn) error(`Compile error: ${compileError}`);
-		return fn();
-	});
+	const [success, result] = pcall(() => compileChunk(code)(env["print"], env["warn"]));
 
 	env["print"] = oldPrint;
 	env["warn"] = oldWarn;
