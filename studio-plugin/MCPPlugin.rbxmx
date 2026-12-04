@@ -373,6 +373,11 @@ local function pollForRequests(connIndex)
 	end
 end
 local function activatePlugin(connIndex)
+	-- A playtest client can't reach the MCP server: Roblox only lets the game server make HTTP requests, plugins
+	-- included, so trying would just warn in every playtest's Output.
+	if detectRole() == "client" then
+		return nil
+	end
 	local _condition = connIndex
 	if _condition == nil then
 		_condition = State.getActiveTabIndex()

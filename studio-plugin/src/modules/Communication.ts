@@ -316,6 +316,10 @@ function pollForRequests(connIndex: number) {
 
 
 function activatePlugin(connIndex?: number) {
+	// A playtest client can't reach the MCP server: Roblox only lets the game server make HTTP requests, plugins
+	// included, so trying would just warn in every playtest's Output.
+	if (detectRole() === "client") return;
+
 	const idx = connIndex ?? State.getActiveTabIndex();
 	const conn = State.getConnection(idx);
 	if (!conn) return;
