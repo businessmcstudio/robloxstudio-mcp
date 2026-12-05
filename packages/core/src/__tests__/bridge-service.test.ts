@@ -62,6 +62,30 @@ describe('BridgeService', () => {
 
       await expect(requestPromise).rejects.toThrow('Request timeout');
     });
+
+    test('should hand a request to a poller only once', async () => {
+      const requestPromise = bridgeService.sendRequest('/api/slow', {});
+      bridgeService.sendRequest('/api/next', {}).catch(() => {});
+
+      const taken = bridgeService.takePendingRequest();
+      expect(taken?.request.endpoint).toBe('/api/slow');
+
+      // While /api/slow is still running, the next poll gets the next request, not /api/slow again
+      expect(bridgeService.takePendingRequest()?.request.endpoint).toBe('/api/next');
+      expect(bridgeService.takePendingRequest()).toBeNull();
+
+      bridgeService.resolveRequest(taken!.requestId, { done: true });
+      await expect(requestPromise).resolves.toEqual({ done: true });
+    });
+
+    test('should still time out a taken request that never gets a response', async () => {
+      const requestPromise = bridgeService.sendRequest('/api/lost', {});
+      bridgeService.takePendingRequest();
+
+      jest.advanceTimersByTime(31000);
+
+      await expect(requestPromise).rejects.toThrow('Request timeout');
+    });
   });
 
   describe('Cleanup Operations', () => {

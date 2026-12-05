@@ -135,6 +135,22 @@ describe('HTTP Server', () => {
       expect(serverPoll.body.request).toMatchObject({ endpoint: '/api/server-only' });
     });
 
+    test('should not hand out a request again while the plugin is still running it', async () => {
+      await request(app).post('/ready').send({ instanceId: 'edit-1', role: 'edit' }).expect(200);
+      app.setMCPServerActive(true);
+
+      const running = bridge.sendRequest('/api/execute-luau', { code: 'task.wait(5)' });
+
+      const firstPoll = await request(app).get('/poll').query({ instanceId: 'edit-1' }).expect(200);
+      expect(firstPoll.body.request).toMatchObject({ endpoint: '/api/execute-luau' });
+
+      const secondPoll = await request(app).get('/poll').query({ instanceId: 'edit-1' }).expect(200);
+      expect(secondPoll.body.request).toBeNull();
+
+      await request(app).post('/response').send({ requestId: firstPoll.body.requestId, response: { success: true } }).expect(200);
+      await expect(running).resolves.toEqual({ success: true });
+    });
+
     test('should not hand edit requests to an unregistered instance', async () => {
       app.setMCPServerActive(true);
 

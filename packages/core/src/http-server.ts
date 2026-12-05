@@ -245,7 +245,7 @@ export function createHttpServer(tools: RobloxStudioTools, bridge: BridgeService
       return;
     }
 
-    const pendingRequest = bridge.getPendingRequest(callerRole);
+    const pendingRequest = bridge.takePendingRequest(callerRole);
     if (pendingRequest) {
       res.json({
         request: pendingRequest.request,

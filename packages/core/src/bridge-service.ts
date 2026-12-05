@@ -13,6 +13,8 @@ interface PendingRequest {
   data: any;
   target: string;
   timestamp: number;
+  // Set once a plugin has taken the request, so later polls don't hand it out (and run it) again.
+  dispatched: boolean;
   resolve: (value: any) => void;
   reject: (error: any) => void;
   timeoutId: ReturnType<typeof setTimeout>;
@@ -99,6 +101,7 @@ export class BridgeService {
         data,
         target,
         timestamp: Date.now(),
+        dispatched: false,
         resolve,
         reject,
         timeoutId
@@ -108,28 +111,43 @@ export class BridgeService {
     });
   }
 
-  getPendingRequest(callerRole = 'edit'): { requestId: string; request: { endpoint: string; data: any } } | null {
-
+  private findOldestUndispatched(callerRole: string): PendingRequest | null {
     let oldestRequest: PendingRequest | null = null;
 
     for (const request of this.pendingRequests.values()) {
-      if (request.target !== callerRole) continue;
+      if (request.target !== callerRole || request.dispatched) continue;
       if (!oldestRequest || request.timestamp < oldestRequest.timestamp) {
         oldestRequest = request;
       }
     }
 
-    if (oldestRequest) {
-      return {
-        requestId: oldestRequest.id,
-        request: {
-          endpoint: oldestRequest.endpoint,
-          data: oldestRequest.data
-        }
-      };
-    }
+    return oldestRequest;
+  }
 
-    return null;
+  private toPollPayload(request: PendingRequest) {
+    return {
+      requestId: request.id,
+      request: {
+        endpoint: request.endpoint,
+        data: request.data
+      }
+    };
+  }
+
+  // Looks at the next request for a role without taking it.
+  getPendingRequest(callerRole = 'edit'): { requestId: string; request: { endpoint: string; data: any } } | null {
+    const request = this.findOldestUndispatched(callerRole);
+    return request ? this.toPollPayload(request) : null;
+  }
+
+  // Hands the next request to a polling plugin exactly once. The plugin runs requests in parallel and keeps
+  // polling, so a request that stayed available while it ran (e.g. execute_luau code that yields) would run again.
+  // A taken request stays pending until its response arrives or it times out.
+  takePendingRequest(callerRole = 'edit'): { requestId: string; request: { endpoint: string; data: any } } | null {
+    const request = this.findOldestUndispatched(callerRole);
+    if (!request) return null;
+    request.dispatched = true;
+    return this.toPollPayload(request);
   }
 
   resolveRequest(requestId: string, response: any) {
