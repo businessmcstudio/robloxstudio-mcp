@@ -4067,16 +4067,6 @@ local joinLines = _binding.joinLines
 local _binding_1 = Recording
 local beginRecording = _binding_1.beginRecording
 local finishRecording = _binding_1.finishRecording
-local function normalizeEscapes(s)
-	local result = s
-	result = (string.gsub(result, "\\\\", "\x01"))
-	result = (string.gsub(result, "\\n", "\n"))
-	result = (string.gsub(result, "\\t", "\t"))
-	result = (string.gsub(result, "\\r", "\r"))
-	result = (string.gsub(result, '\\"', '"'))
-	result = (string.gsub(result, "\x01", "\\"))
-	return result
-end
 local function getScriptSource(requestData)
 	local instancePath = requestData.instancePath
 	local startLine = requestData.startLine
@@ -4229,7 +4219,7 @@ local function setScriptSource(requestData)
 			error = `Instance is not a script-like object: {instance.ClassName}`,
 		}
 	end
-	local sourceToSet = normalizeEscapes(newSource)
+	local sourceToSet = newSource
 	local recordingId = beginRecording(`Set script source: {instance.Name}`)
 	local updateSuccess, updateResult = pcall(function()
 		local oldSourceLength = #readScriptSource(instance)
@@ -4305,8 +4295,6 @@ local function editScriptLines(requestData)
 			error = "Instance path, old_string, and new_string are required",
 		}
 	end
-	oldString = normalizeEscapes(oldString)
-	newString = normalizeEscapes(newString)
 	local instance = getInstanceByPath(instancePath)
 	if not instance then
 		return {
@@ -4401,7 +4389,6 @@ local function insertScriptLines(requestData)
 			error = "Instance path and newContent are required",
 		}
 	end
-	newContent = normalizeEscapes(newContent)
 	local instance = getInstanceByPath(instancePath)
 	if not instance then
 		return {

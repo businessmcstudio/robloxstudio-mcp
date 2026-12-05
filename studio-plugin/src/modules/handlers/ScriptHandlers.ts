@@ -6,17 +6,6 @@ const ScriptEditorService = game.GetService("ScriptEditorService");
 const { getInstancePath, getInstanceByPath, readScriptSource, splitLines, joinLines } = Utils;
 const { beginRecording, finishRecording } = Recording;
 
-function normalizeEscapes(s: string): string {
-	let result = s;
-	result = result.gsub("\\\\", "\x01")[0];
-	result = result.gsub("\\n", "\n")[0];
-	result = result.gsub("\\t", "\t")[0];
-	result = result.gsub("\\r", "\r")[0];
-	result = result.gsub('\\"', '"')[0];
-	result = result.gsub("\x01", "\\")[0];
-	return result;
-}
-
 function getScriptSource(requestData: Record<string, unknown>) {
 	const instancePath = requestData.instancePath as string;
 	const startLine = requestData.startLine as number | undefined;
@@ -125,7 +114,7 @@ function setScriptSource(requestData: Record<string, unknown>) {
 		return { error: `Instance is not a script-like object: ${instance.ClassName}` };
 	}
 
-	const sourceToSet = normalizeEscapes(newSource);
+	const sourceToSet = newSource;
 	const recordingId = beginRecording(`Set script source: ${instance.Name}`);
 
 	const [updateSuccess, updateResult] = pcall(() => {
@@ -209,9 +198,6 @@ function editScriptLines(requestData: Record<string, unknown>) {
 		return { error: "Instance path, old_string, and new_string are required" };
 	}
 
-	oldString = normalizeEscapes(oldString);
-	newString = normalizeEscapes(newString);
-
 	const instance = getInstanceByPath(instancePath);
 	if (!instance) return { error: `Instance not found: ${instancePath}` };
 	if (!instance.IsA("LuaSourceContainer")) {
@@ -287,8 +273,6 @@ function insertScriptLines(requestData: Record<string, unknown>) {
 	let newContent = requestData.newContent as string;
 
 	if (!instancePath || !newContent) return { error: "Instance path and newContent are required" };
-
-	newContent = normalizeEscapes(newContent);
 
 	const instance = getInstanceByPath(instancePath);
 	if (!instance) return { error: `Instance not found: ${instancePath}` };
