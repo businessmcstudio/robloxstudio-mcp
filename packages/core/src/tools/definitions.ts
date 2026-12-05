@@ -806,7 +806,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'start_playtest',
     category: 'write',
-    description: 'Start playtest. Captures print/warn/error via LogService. Poll with get_playtest_output, end with stop_playtest. Use numPlayers for multi-client testing (server + N clients).',
+    description: 'Start playtest. Captures print/warn/error via LogService. Poll with get_playtest_output, end with stop_playtest. Use numPlayers (with mode "play") for multi-client testing: one server plus N client players, like Clients and Servers in the Test tab. Drive it with execute_luau target "server".',
     inputSchema: {
       type: 'object',
       properties: {
@@ -817,7 +817,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         },
         numPlayers: {
           type: 'number',
-          description: 'Number of client players (1-8). Triggers server + clients mode via TestService.'
+          description: 'Number of client players (1-8). Starts one server plus N clients via StudioTestService:ExecuteMultiplayerTestAsync. Requires mode "play".'
         }
       },
       required: ['mode']

@@ -4853,6 +4853,18 @@ local function startPlaytest(requestData)
 			error = 'mode must be "play" or "run"',
 		}
 	end
+	if numPlayers ~= nil then
+		if numPlayers % 1 ~= 0 or numPlayers < 1 or numPlayers > 8 then
+			return {
+				error = "numPlayers must be a whole number from 1 to 8",
+			}
+		end
+		if mode == "run" then
+			return {
+				error = 'numPlayers needs mode "play": run mode has no players',
+			}
+		end
+	end
 	if testRunning then
 		return {
 			error = "A test is already running",
@@ -4897,12 +4909,12 @@ local function startPlaytest(requestData)
 	if not injected then
 		warn(`[MCP] Failed to inject stop listener: {injErr}`)
 	end
-	if numPlayers ~= nil and mode == "run" then
-		local TestService = game:GetService("TestService")
-		TestService.NumberOfPlayers = math.clamp(numPlayers, 1, 8)
-	end
 	task.spawn(function()
 		local ok, result = pcall(function()
+			-- numPlayers: one server plus N client players (the Test tab's "Clients and Servers")
+			if numPlayers ~= nil then
+				return StudioTestService:ExecuteMultiplayerTestAsync(numPlayers, {}) -- args can't be nil, despite the docs
+			end
 			if mode == "play" then
 				return StudioTestService:ExecutePlayModeAsync({})
 			end
@@ -4920,7 +4932,7 @@ local function startPlaytest(requestData)
 		testRunning = false
 		cleanupStopListener()
 	end)
-	local msg = if numPlayers ~= nil then `Playtest started in {mode} mode with {numPlayers} player(s)` else `Playtest started in {mode} mode`
+	local msg = if numPlayers ~= nil then `Multiplayer test started: 1 server + {numPlayers} client player(s). Use target "server" to run code on the server.` else `Playtest started in {mode} mode`
 	return {
 		success = true,
 		message = msg,

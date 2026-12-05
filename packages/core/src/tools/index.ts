@@ -671,6 +671,12 @@ export class RobloxStudioTools {
     }
     const data: Record<string, unknown> = { mode };
     if (numPlayers !== undefined) {
+      if (!Number.isInteger(numPlayers) || numPlayers < 1 || numPlayers > 8) {
+        throw new Error('numPlayers must be a whole number from 1 to 8');
+      }
+      if (mode !== 'play') {
+        throw new Error('numPlayers needs mode "play": run mode has no players');
+      }
       data.numPlayers = numPlayers;
     }
     const response = await this.client.request('/api/start-playtest', data);

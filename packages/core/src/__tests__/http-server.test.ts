@@ -179,6 +179,29 @@ describe('HTTP Server', () => {
     });
   });
 
+  describe('Starting a playtest', () => {
+    test('rejects numPlayers outside 1-8 or with run mode, before contacting Studio', async () => {
+      await expect(tools.startPlaytest('play', 0)).rejects.toThrow('numPlayers must be a whole number from 1 to 8');
+      await expect(tools.startPlaytest('play', 9)).rejects.toThrow('numPlayers must be a whole number from 1 to 8');
+      await expect(tools.startPlaytest('play', 2.5)).rejects.toThrow('numPlayers must be a whole number from 1 to 8');
+      await expect(tools.startPlaytest('run', 2)).rejects.toThrow('run mode has no players');
+      expect(bridge.getPendingRequest('edit')).toBeNull();
+    });
+
+    test('passes numPlayers to the plugin for a multiplayer test', async () => {
+      bridge.registerInstance('edit-1', 'edit');
+      const starting = tools.startPlaytest('play', 2);
+      let pending = bridge.getPendingRequest('edit');
+      for (let i = 0; i < 50 && !pending; i++) {
+        await new Promise(r => setTimeout(r, 5));
+        pending = bridge.getPendingRequest('edit');
+      }
+      expect(pending?.request).toMatchObject({ endpoint: '/api/start-playtest', data: { mode: 'play', numPlayers: 2 } });
+      bridge.resolveRequest(pending!.requestId, { success: true, message: 'Multiplayer test started: 1 server + 2 client player(s).' });
+      await expect(starting).resolves.toBeTruthy();
+    });
+  });
+
   describe('Stopping a playtest', () => {
     const answer = async (role: string, response: any) => {
       for (let i = 0; i < 50; i++) {

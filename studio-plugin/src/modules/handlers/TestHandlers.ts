@@ -121,6 +121,14 @@ function startPlaytest(requestData: Record<string, unknown>) {
 	if (mode !== "play" && mode !== "run") {
 		return { error: 'mode must be "play" or "run"' };
 	}
+	if (numPlayers !== undefined) {
+		if (numPlayers % 1 !== 0 || numPlayers < 1 || numPlayers > 8) {
+			return { error: "numPlayers must be a whole number from 1 to 8" };
+		}
+		if (mode === "run") {
+			return { error: 'numPlayers needs mode "play": run mode has no players' };
+		}
+	}
 
 	if (testRunning) {
 		return { error: "A test is already running" };
@@ -154,13 +162,14 @@ function startPlaytest(requestData: Record<string, unknown>) {
 		warn(`[MCP] Failed to inject stop listener: ${injErr}`);
 	}
 
-	if (numPlayers !== undefined && mode === "run") {
-		const TestService = game.GetService("TestService") as TestService & { NumberOfPlayers: number };
-		TestService.NumberOfPlayers = math.clamp(numPlayers, 1, 8);
-	}
-
 	task.spawn(() => {
 		const [ok, result] = pcall(() => {
+			// numPlayers: one server plus N client players (the Test tab's "Clients and Servers")
+			if (numPlayers !== undefined) {
+				return (StudioTestService as unknown as {
+					ExecuteMultiplayerTestAsync(self: unknown, numPlayers: number, args: unknown): unknown;
+				}).ExecuteMultiplayerTestAsync(numPlayers, {}); // args can't be nil, despite the docs
+			}
 			if (mode === "play") {
 				return StudioTestService.ExecutePlayModeAsync({});
 			}
@@ -183,7 +192,7 @@ function startPlaytest(requestData: Record<string, unknown>) {
 	});
 
 	const msg = numPlayers !== undefined
-		? `Playtest started in ${mode} mode with ${numPlayers} player(s)`
+		? `Multiplayer test started: 1 server + ${numPlayers} client player(s). Use target "server" to run code on the server.`
 		: `Playtest started in ${mode} mode`;
 	return { success: true, message: msg };
 }
